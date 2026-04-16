@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>KSN Vault — Enterprise ERP</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@400;500;700&display=swap');
+  :root { --gold: #C9A84C; --bg: #0D0D0D; --surface: #161616; --border: #2A2A2A; --text: #F0EAD6; --text-dim: #A09070; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif; display: flex; height: 100vh; overflow: hidden; }
+
+  /* SIDEBAR */
+  #sidebar { width: 240px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .logo { padding: 30px; font-family: 'Playfair Display'; color: var(--gold); font-size: 22px; border-bottom: 1px solid var(--border); }
+  .nav-btn { padding: 18px 25px; cursor: pointer; color: var(--text-dim); border: none; background: none; text-align: left; width: 100%; font-size: 14px; transition: 0.2s; }
+  .nav-btn:hover, .nav-btn.active { background: rgba(201,168,76,0.1); color: var(--gold); border-left: 3px solid var(--gold); }
+
+  /* CONTENT */
+  #main { flex: 1; display: flex; flex-direction: column; position: relative; }
+  .topbar { height: 70px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 30px; gap: 15px; }
+  .page { flex: 1; padding: 40px; overflow-y: auto; display: none; }
+  .page.active { display: block; }
+
+  /* DATA TABLES */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; padding: 15px; font-size: 11px; text-transform: uppercase; color: #6B5F4A; border-bottom: 1px solid var(--border); background: #1a1a1a; }
+  td { padding: 15px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-dim); }
+  tr:hover { background: rgba(255,255,255,0.02); }
+
+  /* BUTTONS & INPUTS */
+  .btn { padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12px; border: 1px solid var(--border); background: #1E1E1E; color: var(--text); }
+  .btn-gold { background: var(--gold); color: #000; border: none; }
+  .action-btn { padding: 5px 10px; margin-right: 5px; border-radius: 4px; border: none; cursor: pointer; font-size: 11px; font-weight: bold; }
+  .edit-btn { background: #E8C96D; color: #000; }
+  .sell-btn { background: #4CAF7C; color: #fff; }
+
+  /* MODALS */
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 1000; align-items: center; justify-content: center; }
+  .modal-content { background: var(--surface); padding: 35px; border-radius: 12px; width: 480px; border: 1px solid var(--gold); }
+  .form-group { margin-bottom: 18px; }
+  .form-group label { display: block; font-size: 11px; color: #6B5F4A; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; }
+  .form-group input, .form-group select { width: 100%; padding: 12px; background: #0D0D0D; border: 1px solid var(--border); color: white; border-radius: 6px; }
+
+  /* INVOICE PREVIEW */
+  #invoice-paper { background: white; color: black; padding: 50px; width: 800px; margin: 0 auto; display: none; border: 1px solid #ddd; }
+  @media print {
+    body * { visibility: hidden; }
+    #invoice-paper, #invoice-paper * { visibility: visible; display: block !important; position: absolute; left: 0; top: 0; width: 100%; }
+  }
+
+  #loading-shimmer { position: fixed; bottom: 30px; right: 30px; background: var(--gold); color: black; padding: 15px 25px; border-radius: 8px; font-weight: 700; display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+</style>
+</head>
+<body>
+
+<div id="loading-shimmer">Reading Spreadsheet Image...</div>
+
+<div id="sidebar">
+    <div class="logo">KSN VAULT</div>
+    <button class="nav-btn active" onclick="showPage('inventory')">📦 Inventory</button>
+    <button class="nav-btn" onclick="showPage('sales')">📈 Sales & Profits</button>
+    <button class="nav-btn" onclick="showPage('customers')">👥 Customers</button>
+    <button class="nav-btn" onclick="showPage('invoices')">🧾 Invoice Maker</button>
+</div>
+
+<div id="main">
+    <div class="topbar">
+        <button class="btn btn-gold" onclick="openModal()">＋ Add New Coin</button>
+        <button class="btn" onclick="document.getElementById('img-upload').click()">📷 Upload Spreadsheet Pic</button>
+        <input type="file" id="img-upload" style="display:none" accept="image/*" onchange="processImage(event)">
+        <div style="flex:1"></div>
+        <input type="text" id="global-scan" placeholder="Quick Scan ID..." style="background:#0D0D0D; border:1px solid var(--border); color:white; padding:10px; border-radius:6px; width:150px;">
+    </div>
+
+    <div id="page-inventory" class="page active">
+        <div class="card">
+            <table>
+                <thead>
+                    <tr><th>Barcode</th><th>Details</th><th>Cost</th><th>Est. Value</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="inv-list"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="page-sales" class="page">
+        <div class="card">
+            <table>
+                <thead>
+                    <tr><th>Date</th><th>Item</th><th>Customer</th><th>Cost</th><th>Sold Price</th><th>Profit</th></tr>
+                </thead>
+                <tbody id="sales-list"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="page-customers" class="page">
+        <div class="card">
+            <table>
+                <thead>
+                    <tr><th>Name</th><th>Total Purchases</th><th>Lifetime Value</th></tr>
+                </thead>
+                <tbody id="customer-list"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="page-invoices" class="page">
+        <div class="card" style="padding:20px; margin-bottom:20px;">
+            <label>Select Sale to Generate Invoice:</label>
+            <select id="invoice-pick" onchange="prepInvoice()" style="padding:10px; margin-left:10px; width:300px; background:#0D0D0D; color:white; border:1px solid var(--border);"></select>
+            <button class="btn btn-gold" style="margin-left:10px;" onclick="window.print()">Print Invoice</button>
+        </div>
+        <div id="invoice-paper">
+            <div style="display:flex; justify-content:space-between; border-bottom:3px solid #000; padding-bottom:20px;">
+                <div><h1>INVOICE</h1><p>KSNumismatics LLC<br>Canton, Michigan</p></div>
+                <div style="text-align:right"><h3 id="inv-id-display"></h3><p id="inv-date-display"></p></div>
+            </div>
+            <div style="margin:40px 0;">
+                <h4>BILL TO:</h4>
+                <p id="inv-cust-display" style="font-size:18px; font-weight:bold;"></p>
+            </div>
+            <table style="width:100%; color:black;">
+                <thead style="background:#eee;"><tr><th>Description</th><th>Price</th></tr></thead>
+                <tbody id="inv-items-display"></tbody>
+            </table>
+            <h2 style="text-align:right; margin-top:40px;">Total: <span id="inv-total-display"></span></h2>
+        </div>
+    </div>
+</div>
+
+<div class="modal" id="entryModal">
+    <div class="modal-content">
+        <h3 id="modal-title" style="color:var(--gold); margin-bottom:20px;">Manage Item</h3>
+        <input type="hidden" id="f-id">
+        <div class="form-group"><label>Coin Description</label><input type="text" id="f-name"></div>
+        <div class="form-group"><label>Cost (Paid)</label><input type="number" id="f-cost"></div>
+        <div class="form-group"><label>Est. Value</label><input type="number" id="f-value"></div>
+        <button class="btn btn-gold" style="width:100%; margin-bottom:10px;" onclick="saveItem()">Confirm Entry</button>
+        <button class="btn" style="width:100%;" onclick="closeModal()">Cancel</button>
+    </div>
+</div>
+
+<script>
+    let db = JSON.parse(localStorage.getItem('ksn_final_vault')) || { inventory: [], sales: [], customers: {} };
+
+    // --- 1. IMAGE RECOGNITION (OCR) ---
+    async function processImage(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        document.getElementById('loading-shimmer').style.display = 'block';
+
+        Tesseract.recognize(file, 'eng').then(({ data: { lines } }) => {
+            lines.forEach(line => {
+                const text = line.text.trim();
+                const prices = text.match(/\d+(\.\d{1,2})?/g);
+                if (prices && prices.length >= 2) {
+                    const p1 = parseFloat(prices[prices.length - 2]);
+                    const p2 = parseFloat(prices[prices.length - 1]);
+                    const cost = Math.min(p1, p2);
+                    const value = Math.max(p1, p2);
+                    const name = text.replace(/[\d.,$]/g, '').trim() || "Unlabeled Coin";
+                    
+                    db.inventory.push({ id: 'KSN'+Math.random().toString(36).substr(2,6).toUpperCase(), name, cost, value });
+                }
+            });
+            document.getElementById('loading-shimmer').style.display = 'none';
+            sync();
+        });
+    }
+
+    // --- 2. SALES LOGIC ---
+    function markAsSold(id) {
+        const salePrice = prompt("Sold For ($):");
+        const buyer = prompt("Customer Name:");
+        if (!salePrice || !buyer) return;
+
+        const idx = db.inventory.findIndex(i => i.id === id);
+        const item = db.inventory.splice(idx, 1)[0];
+        
+        const saleData = {
+            ...item,
+            soldPrice: parseFloat(salePrice),
+            customer: buyer,
+            date: new Date().toLocaleDateString(),
+            profit: parseFloat(salePrice) - item.cost
+        };
+
+        db.sales.push(saleData);
+        // Track Customer
+        if (!db.customers[buyer]) db.customers[buyer] = { qty: 0, spent: 0 };
+        db.customers[buyer].qty += 1;
+        db.customers[buyer].spent += parseFloat(salePrice);
+        
+        sync();
+    }
+
+    // --- 3. INVOICE GEN ---
+    function prepInvoice() {
+        const idx = document.getElementById('invoice-pick').value;
+        const s = db.sales[idx];
+        if (!s) return;
+        document.getElementById('invoice-paper').style.display = 'block';
+        document.getElementById('inv-id-display').innerText = "INV-" + s.id;
+        document.getElementById('inv-date-display').innerText = s.date;
+        document.getElementById('inv-cust-display').innerText = s.customer;
+        document.getElementById('inv-items-display').innerHTML = `<tr><td>${s.name}</td><td>$${s.soldPrice.toFixed(2)}</td></tr>`;
+        document.getElementById('inv-total-display').innerText = "$" + s.soldPrice.toFixed(2);
+    }
+
+    // --- CORE ENGINE ---
+    function sync() { localStorage.setItem('ksn_final_vault', JSON.stringify(db)); render(); }
+
+    function render() {
+        // Inventory
+        document.getElementById('inv-list').innerHTML = db.inventory.map(i => `
+            <tr>
+                <td><svg id="bc-${i.id}" style="height:35px"></svg></td>
+                <td style="color:var(--text); font-weight:bold;">${i.name}</td>
+                <td>$${i.cost.toFixed(2)}</td>
+                <td style="color:var(--gold);">$${i.value.toFixed(2)}</td>
+                <td>
+                    <button class="action-btn edit-btn" onclick="openModal('${i.id}')">Edit</button>
+                    <button class="action-btn sell-btn" onclick="markAsSold('${i.id}')">Sell</button>
+                </td>
+            </tr>
+        `).join('');
+        db.inventory.forEach(i => JsBarcode(`#bc-${i.id}`, i.id, {height:25, width:1, displayValue: false, background: "#fff"}));
+
+        // Sales
+        document.getElementById('sales-list').innerHTML = db.sales.map(s => `
+            <tr><td>${s.date}</td><td>${s.name}</td><td>${s.customer}</td><td>$${s.cost}</td><td>$${s.soldPrice}</td><td style="color:#4CAF7C">+$${s.profit.toFixed(2)}</td></tr>
+        `).join('');
+
+        // Customers
+        document.getElementById('customer-list').innerHTML = Object.entries(db.customers).map(([name, data]) => `
+            <tr><td>${name}</td><td>${data.qty}</td><td>$${data.spent.toFixed(2)}</td></tr>
+        `).join('');
+
+        // Invoice Selector
+        document.getElementById('invoice-pick').innerHTML = db.sales.map((s, idx) => `<option value="${idx}">${s.date} - ${s.customer} ($${s.soldPrice})</option>`).join('');
+    }
+
+    function showPage(p) {
+        document.querySelectorAll('.page').forEach(pg => pg.classList.remove('active'));
+        document.getElementById('page-' + p).classList.add('active');
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+        if (p !== 'invoices') document.getElementById('invoice-paper').style.display = 'none';
+    }
+
+    function openModal(id = null) {
+        const item = db.inventory.find(i => i.id === id) || { id: '', name: '', cost: '', value: '' };
+        document.getElementById('f-id').value = item.id;
+        document.getElementById('f-name').value = item.name;
+        document.getElementById('f-cost').value = item.cost;
+        document.getElementById('f-value').value = item.value;
+        document.getElementById('entryModal').style.display = 'flex';
+    }
+
+    function saveItem() {
+        const id = document.getElementById('f-id').value;
+        const data = { name: document.getElementById('f-name').value, cost: parseFloat(document.getElementById('f-cost').value) || 0, value: parseFloat(document.getElementById('f-value').value) || 0 };
+        if(id) {
+            const item = db.inventory.find(x => x.id === id);
+            Object.assign(item, data);
+        } else {
+            db.inventory.push({ ...data, id: 'KSN' + Math.random().toString(36).substr(2,5).toUpperCase() });
+        }
+        sync();
+        closeModal();
+    }
+
+    function closeModal() { document.getElementById('entryModal').style.display = 'none'; }
+    render();
+</script>
+</body>
+</html>
